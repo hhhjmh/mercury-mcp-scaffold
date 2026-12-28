@@ -1,0 +1,59 @@
+package com.example.mcp.controller;
+
+import java.util.Map;
+
+import com.example.mcp.exception.UpstreamCallException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+
+/**
+ * 统一保持 error 字段和原有 HTTP 错误状态，避免将第三方异常原文暴露给调用方。
+ */
+@RestControllerAdvice
+public class ApiExceptionHandler {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    private static final String UPSTREAM_ERROR_PREFIX =
+            "LLM或MCP调用失败，请检查连接、API Key和模型Tool Calling能力：";
+
+    /**
+     * 处理输入参数错误。
+     *
+     * @param exception 参数校验异常
+     * @return 原有 error 错误契约
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> invalid(IllegalArgumentException exception) {
+        // 本项目唯一的参数校验错误；不转发框架可能携带请求内容的异常原文。
+        return Map.of("error", "message不能为空");
+    }
+
+    /**
+     * 返回已经过安全封装的 MCP 或模型调用错误。
+     *
+     * @param exception 包含安全说明且保留底层原因的调用异常
+     * @return 原有 error 错误契约
+     */
+    @ExceptionHandler(UpstreamCallException.class)
+    @ResponseStatus(HttpStatus.BAD_GATEWAY)
+    public Map<String, String> upstream(UpstreamCallException exception) {
+        return Map.of("error", UPSTREAM_ERROR_PREFIX + exception.getMessage());
+    }
+
+    /**
+     * 在 HTTP 边界兜底处理未预期异常，记录异常类型而不记录敏感请求或响应。
+     *
+     * @param exception 未预期异常
+     * @return 保持 HTTP 502 和 error 字段的安全说明
+     */
+    @ExceptionHandler(Exception.class)
+    @ResponseStatus(HttpStatus.BAD_GATEWAY)
+    public Map<String, String> unexpected(Exception exception) {
+        LOGGER.error("请求处理失败，异常类型：{}", exception.getClass().getName());
+        return Map.of("error", UPSTREAM_ERROR_PREFIX + "请求处理失败");
+    }
+}
