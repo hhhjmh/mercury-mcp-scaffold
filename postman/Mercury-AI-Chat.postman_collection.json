@@ -1,0 +1,285 @@
+{
+  "info": {
+    "name": "Mercury AI | 聊天自动调用 MCP",
+    "description": "单独点击 Send 即可验证一次自然语言请求。服务端使用本地模型凭据，可能产生费用。整套运行会发送 6 个独立任务。修改示例 message 后仅验证基本响应。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 数学 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请算出 17 乘以 8 的结果。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请算出 17 乘以 8 的结果。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"math-mcp-server/multiply\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.include(\"136\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 文本 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请把 Mercury 转为大写。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请把 Mercury 转为大写。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"text-mcp-server/uppercase\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.include(\"MERCURY\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 订单 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请查询订单ORDER-001目前是什么状态。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请查询订单ORDER-001目前是什么状态。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"order-mcp-server/get_order_status\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.include(\"已发货\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 数学与文本 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请先算出 137 加 286 的和，取整数形式，拼在小写前缀 order- 后面，再把拼好的完整订单号转为大写。只返回最终订单号。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请先算出 137 加 286 的和，取整数形式，拼在小写前缀 order- 后面，再把拼好的完整订单号转为大写。只返回最终订单号。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"math-mcp-server/add\",\"text-mcp-server/uppercase\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.include(\"ORDER-423\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 订单与数学 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请查询订单ORDER-001的金额，然后帮我计算购买3份一共需要多少钱。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请查询订单ORDER-001的金额，然后帮我计算购买3份一共需要多少钱。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"order-mcp-server/get_order_amount\",\"math-mcp-server/multiply\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.include(\"597\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 订单、数学与文本 · 自动调用",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/chat",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"message\": \"请查询订单ORDER-002的金额，计算购买4份的总金额，将总金额取整数形式拼接到小写前缀total-后面，再把完整字符串转换为大写。只返回最终字符串。\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"聊天成功\", () => pm.response.to.have.status(200));",
+              "const reply = pm.response.json();",
+              "pm.test(\"收到回答和实际工具记录\", () => {",
+              "    pm.expect(reply.answer).to.be.a(\"string\").and.not.empty;",
+              "    pm.expect(reply.toolCalls).to.be.an(\"array\").and.not.empty;",
+              "});",
+              "if (JSON.parse(pm.request.body.raw).message === \"请查询订单ORDER-002的金额，计算购买4份的总金额，将总金额取整数形式拼接到小写前缀total-后面，再把完整字符串转换为大写。只返回最终字符串。\") {",
+              "    pm.test(\"核对实际服务、工具与顺序\", () => {",
+              "        const calls = reply.toolCalls.map(step => step.server + \"/\" + step.tool);",
+              "        pm.expect(calls).to.eql([\"order-mcp-server/get_order_amount\",\"math-mcp-server/multiply\",\"text-mcp-server/uppercase\"]);",
+              "    });",
+              "    pm.test(\"核对最终回答\", () => pm.expect(reply.answer.trim()).to.eql(\"TOTAL-1196\"));",
+              "}"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

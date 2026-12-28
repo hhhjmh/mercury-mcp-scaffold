@@ -1,0 +1,562 @@
+{
+  "info": {
+    "name": "Mercury MCP | 工具直测",
+    "description": "启动 Spring Boot 后，任选一条请求点 Send 即可，无需选择环境、按顺序执行或管理会话。集合脚本自动执行握手、就绪通知和会话释放。默认服务地址为 http://localhost:8080，可通过 baseUrl 修改。工具调用的结果断言对应示例参数。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "protocolVersion",
+      "value": "2025-06-18"
+    }
+  ],
+  "item": [
+    {
+      "name": "math-mcp-server  ·  /mcp",
+      "item": [
+        {
+          "name": "01 查询工具列表",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\",\n  \"params\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 2) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(2); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Exact tool list\", () => pm.expect(result.tools.map(t => t.name).sort()).to.eql([\"add\",\"divide\",\"multiply\",\"subtract\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 调用工具 · add",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 3,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"add\",\n    \"arguments\": {\n      \"a\": 12,\n      \"b\": 8\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 3) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(3); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "pm.test(\"Result: 20\", () => pm.expect(value).to.eql(20));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 调用工具 · subtract",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 4,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"subtract\",\n    \"arguments\": {\n      \"a\": 12,\n      \"b\": 8\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 4) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(4); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "pm.test(\"Result: 4\", () => pm.expect(value).to.eql(4));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 调用工具 · multiply",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 5,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"multiply\",\n    \"arguments\": {\n      \"a\": 12,\n      \"b\": 8\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 5) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(5); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "pm.test(\"Result: 96\", () => pm.expect(value).to.eql(96));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 调用工具 · divide",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 6,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"divide\",\n    \"arguments\": {\n      \"a\": 100,\n      \"b\": 4\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 6) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(6); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "pm.test(\"Result: 25\", () => pm.expect(value).to.eql(25));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "text-mcp-server  ·  /mcp/text",
+      "item": [
+        {
+          "name": "01 查询工具列表",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp/text",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\",\n  \"params\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 2) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(2); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Exact tool list\", () => pm.expect(result.tools.map(t => t.name).sort()).to.eql([\"uppercase\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 调用工具 · uppercase",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp/text",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 3,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"uppercase\",\n    \"arguments\": {\n      \"text\": \"Mercury\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 3) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(3); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "pm.test(\"Result: MERCURY\", () => pm.expect(value).to.eql(\"MERCURY\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "order-mcp-server  ·  /mcp/order",
+      "item": [
+        {
+          "name": "01 查询工具列表",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp/order",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 2,\n  \"method\": \"tools/list\",\n  \"params\": {}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 2) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(2); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Exact tool list\", () => pm.expect(result.tools.map(t => t.name).sort()).to.eql([\"get_order_amount\", \"get_order_status\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 调用工具 · get_order_status",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp/order",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 3,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"get_order_status\",\n    \"arguments\": {\n      \"orderId\": \"ORDER-001\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 3) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(3); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "if (JSON.parse(pm.request.body.raw).params.arguments.orderId === \"ORDER-001\") pm.test(\"订单结果\", () => pm.expect(value).to.eql(\"已发货\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 调用工具 · get_order_amount",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json, text/event-stream"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/mcp/order",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": 3,\n  \"method\": \"tools/call\",\n  \"params\": {\n    \"name\": \"get_order_amount\",\n    \"arguments\": {\n      \"orderId\": \"ORDER-002\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const raw = pm.response.text().trim();",
+                  "const sseEntries = raw.split(/\\r?\\n/).filter(line => line.startsWith(\"data:\")).map(line => line.slice(5).trim()).filter(Boolean);",
+                  "const rpc = sseEntries.length ? sseEntries.map(s => JSON.parse(s)).find(m => m.id === 3) : JSON.parse(raw);",
+                  "pm.test(\"JSON-RPC success\", () => { pm.expect(rpc.id).to.equal(3); pm.expect(rpc.error).to.be.undefined; pm.expect(rpc.result).to.exist; });",
+                  "const result = rpc.result;",
+                  "pm.test(\"Tool succeeded\", () => pm.expect(result.isError).not.to.equal(true));",
+                  "let value = result.content[0].text;",
+                  "try { value = JSON.parse(value); } catch (e) { /* plain text */ }",
+                  "if (JSON.parse(pm.request.body.raw).params.arguments.orderId === \"ORDER-002\") pm.test(\"订单结果\", () => pm.expect(value).to.eql(299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 每次 Send 都在当前请求的 URL 上新建独立会话，不读取上一次的会话 ID。",
+          "const url = pm.variables.replaceIn(pm.request.url.toString());",
+          "const headers = { Accept: \"application/json, text/event-stream\", \"Content-Type\": \"application/json\" };",
+          "function postRpc(message, callback) {",
+          "    pm.sendRequest({",
+          "        method: \"POST\", url, header: headers,",
+          "        body: { mode: \"raw\", raw: JSON.stringify({ jsonrpc: \"2.0\", ...message }) }",
+          "    }, callback);",
+          "}",
+          "function stopRequest(reason) {",
+          "    pm.test(\"MCP 会话准备失败\", () => { throw new Error(reason); });",
+          "    pm.execution.skipRequest();",
+          "}",
+          "postRpc({",
+          "    id: 1, method: \"initialize\",",
+          "    params: {",
+          "        protocolVersion: pm.variables.get(\"protocolVersion\"),",
+          "        capabilities: {}, clientInfo: { name: \"mercury-postman\", version: \"1.0.0\" }",
+          "    }",
+          "}, (err, response) => {",
+          "    if (err || response.code !== 200) {",
+          "        return stopRequest(\"请检查服务和端点 \" + url + \" (\" + (err || response.code) + \")\");",
+          "    }",
+          "    const sid = response.headers.get(\"Mcp-Session-Id\");",
+          "    let result;",
+          "    try {",
+          "        const raw = response.text().trim();",
+          "        const line = raw.split(/\\r?\\n/).find(s => s.startsWith(\"data:\"));",
+          "        result = JSON.parse(line ? line.slice(5) : raw).result;",
+          "        if (!sid || !result || !result.protocolVersion) throw new Error(\"缺少会话 ID 或协议版本\");",
+          "    } catch (e) {",
+          "        if (sid) pm.sendRequest({ method: \"DELETE\", url, header: { \"Mcp-Session-Id\": sid } }, () => {});",
+          "        return stopRequest(\"初始化响应无效：\" + e.message);",
+          "    }",
+          "    headers[\"Mcp-Session-Id\"] = sid;",
+          "    headers[\"MCP-Protocol-Version\"] = result.protocolVersion;",
+          "    postRpc({ method: \"notifications/initialized\", params: {} }, (error, ready) => {",
+          "        if (error || ![200, 202, 204].includes(ready.code)) {",
+          "            pm.sendRequest({ method: \"DELETE\", url, header: headers }, () => {});",
+          "            return stopRequest(\"客户端就绪通知失败：\" + (error || ready.code));",
+          "        }",
+          "        pm.request.headers.upsert({ key: \"Mcp-Session-Id\", value: sid });",
+          "        pm.request.headers.upsert({ key: \"MCP-Protocol-Version\", value: result.protocolVersion });",
+          "    });",
+          "});"
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// 只释放当前 Send 创建的会话，不影响其他请求或服务进程。",
+          "pm.sendRequest({",
+          "    method: \"DELETE\",",
+          "    url: pm.variables.replaceIn(pm.request.url.toString()),",
+          "    header: {",
+          "        \"Mcp-Session-Id\": pm.request.headers.get(\"Mcp-Session-Id\"),",
+          "        \"MCP-Protocol-Version\": pm.request.headers.get(\"MCP-Protocol-Version\")",
+          "    }",
+          "}, (err, response) => {",
+          "    pm.test(\"本次会话已自动释放\", () => {",
+          "        pm.expect(err).to.not.exist;",
+          "        pm.expect(response.code).to.be.oneOf([200, 202, 204]);",
+          "    });",
+          "});"
+        ]
+      }
+    }
+  ]
+}

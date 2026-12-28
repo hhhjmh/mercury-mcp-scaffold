@@ -17,6 +17,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import io.modelcontextprotocol.client.McpClient;
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.spec.McpSchema;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -55,14 +59,18 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
  * 使用真实 WebMVC MCP Server、Client 和 OpenAiChatModel 验证端到端调用。
  * 仅由本地 HTTP 模型替身提供受控响应，不访问外部模型；首个测试检查延迟初始化。
  */
-@SpringBootTest(classes = McpDemoApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(classes = McpDemoApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+        useMainMethod = SpringBootTest.UseMainMethod.ALWAYS)
 @Import(McpIntegrationTest.WireCapture.class)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class McpIntegrationTest {
-    private static final int TOOL_COUNT = 4;
+    private static final int TOOL_COUNT = 7;
     private static final int TOOL_ARGUMENT_COUNT = 2;
     private static final int REQUEST_CACHE_LIMIT = 64 * 1024;
     private static final String MCP_ENDPOINT = "/mcp";
+    private static final String TEXT_ENDPOINT = "/mcp/text";
+    private static final String ORDER_ENDPOINT = "/mcp/order";
+    private static final List<String> CALL_SESSIONS = new CopyOnWriteArrayList<>();
     private static final String TOOLS_API = "/api/mcp/tools";
     private static final String CHAT_API = "/api/chat";
     private static final String MODEL_NAME = "controlled-tool-model";
@@ -70,6 +78,7 @@ class McpIntegrationTest {
     private static final Queue<String> REPLIES = new ConcurrentLinkedQueue<>();
     private static final List<JsonNode> MODEL_REQUESTS = new CopyOnWriteArrayList<>();
     private static final List<JsonNode> MCP_REQUESTS = new CopyOnWriteArrayList<>();
+    private static final List<String> CALL_PATHS = new CopyOnWriteArrayList<>();
     private static final List<Exception> STUB_ERRORS = new CopyOnWriteArrayList<>();
     private static final HttpServer MODEL = modelServer();
 
@@ -102,15 +111,19 @@ class McpIntegrationTest {
         registry.add("spring.ai.openai.base-url", () -> "http://localhost:" + MODEL.getAddress().getPort());
         registry.add("spring.ai.openai.api-key", () -> "test-key-never-sent-externally");
         registry.add("spring.ai.openai.chat.options.model", () -> MODEL_NAME);
+        registry.add("spring.ai.openai.chat.completions-path", () -> "/v1/chat/completions");
     }
 
     /**
-     * 清理场景级记录；协议记录跨场景保留，以核验首次初始化和连续调用顺序。
+     * 清理场景级记录；独立核对各次请求的实际调用顺序。
      */
     @BeforeEach
     void reset() {
         REPLIES.clear();
         MODEL_REQUESTS.clear();
+        CALL_PATHS.clear();
+        CALL_SESSIONS.clear();
+        MCP_REQUESTS.clear();
         STUB_ERRORS.clear();
         clearInvocations(tools);
     }
@@ -138,7 +151,7 @@ class McpIntegrationTest {
     @Test
     @Order(1)
     void startupIsLazyAndDiscoveryUsesInitializeAndToolsList() {
-        assertThat(ReflectionTestUtils.getField(mcpClientConfig, "client")).isNull();
+        assertThat(ReflectionTestUtils.getField(mcpClientConfig, "sessions")).isEqualTo(Map.of());
         ResponseEntity<JsonNode> response = http.getForEntity(TOOLS_API, JsonNode.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode body = response.getBody();
@@ -154,7 +167,7 @@ class McpIntegrationTest {
         assertThat(names).containsExactlyInAnyOrder("add", "subtract", "multiply", "divide");
         assertThat(MCP_REQUESTS.stream().map(request -> request.path("method").asText()).toList())
                 .contains("initialize", "notifications/initialized", "tools/list");
-        assertThat(body).isEqualTo(OBJECT_MAPPER.valueToTree(mcpClientConfig.discoveredTools().tools()));
+        assertThat(body).isEqualTo(OBJECT_MAPPER.valueToTree(mcpClientConfig.mathTools()));
         verifyNoInteractions(tools);
         assertThat(MODEL_REQUESTS).isEmpty();
     }
@@ -247,6 +260,131 @@ class McpIntegrationTest {
         return http.postForEntity(CHAT_API, Map.of("message", message), JsonNode.class);
     }
 
+    @Test
+    @Order(7)
+    void modelCanChooseTextWithoutCallingMath() {
+        REPLIES.add(toolCall("uppercase", "{\"text\":\"Mercury\"}"));
+        REPLIES.add(answer("MERCURY"));
+        var response = chat("把 Mercury 转成大写");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(CALL_PATHS).containsExactly(TEXT_ENDPOINT);
+        assertThat(toolMessages(MODEL_REQUESTS.get(1))).contains("MERCURY");
+        assertThat(response.getBody().at("/toolCalls/0/server").asText()).isEqualTo("text-mcp-server");
+        verifyNoInteractions(tools);
+    }
+
+    @Test
+    @Order(8)
+    void oneChatPassesMathResultToTextServerThroughModel() {
+        REPLIES.add(toolCall("add", "{\"a\":137,\"b\":286}"));
+        REPLIES.add(toolCall("uppercase", "{\"text\":\"order-423\"}"));
+        REPLIES.add(answer("ORDER-423"));
+        var response = chat("请先算出 137 加 286 的和，取整数形式，拼在小写前缀 order- 后面，再把拼好的完整订单号转为大写。只返回最终订单号。");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(MODEL_REQUESTS).hasSize(3);
+        assertThat(MODEL_REQUESTS.get(0).path("tools")).extracting(t -> t.at("/function/name").asText())
+                .containsExactlyInAnyOrder("add", "subtract", "multiply", "divide", "uppercase",
+                        "get_order_status", "get_order_amount");
+        assertThat(CALL_PATHS).containsExactly(MCP_ENDPOINT, TEXT_ENDPOINT);
+        assertThat(toolMessages(MODEL_REQUESTS.get(1))).contains("423.0");
+        var textCall = MCP_REQUESTS.stream().filter(r -> "uppercase".equals(r.at("/params/name").asText()))
+                .reduce((first, last) -> last).orElseThrow();
+        assertThat(textCall.at("/params/arguments/text").asText()).isEqualTo("order-423");
+        assertThat(toolMessages(MODEL_REQUESTS.get(2))).contains("ORDER-423");
+        var body = response.getBody();
+        assertThat(body.path("answer").asText()).isEqualTo("ORDER-423");
+        assertThat(body.at("/toolCalls/0/server").asText()).isEqualTo("math-mcp-server");
+        assertThat(body.at("/toolCalls/1/server").asText()).isEqualTo("text-mcp-server");
+        assertThat(body.at("/toolCalls/0/tool").asText()).isEqualTo("add");
+        assertThat(body.at("/toolCalls/1/tool").asText()).isEqualTo("uppercase");
+    }
+
+    @Test
+    @Order(9)
+    void modelSelectsOrderStatus() {
+        REPLIES.add(toolCall("get_order_status", "{\"orderId\":\"ORDER-001\"}"));
+        REPLIES.add(answer("已发货"));
+        var response = chat("请查询订单ORDER-001目前是什么状态。");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(CALL_PATHS).containsExactly(ORDER_ENDPOINT);
+        assertStep(response.getBody(), 0, "order-mcp-server", "get_order_status", "已发货");
+        assertThat(wireArgs(0).path("orderId").asText()).isEqualTo("ORDER-001");
+        assertThat(response.getBody().path("answer").asText()).contains("已发货");
+    }
+
+    @Test
+    @Order(10)
+    void orderAmountFlowsIntoMultiplication() {
+        REPLIES.add(toolCall("get_order_amount", "{\"orderId\":\"ORDER-001\"}"));
+        REPLIES.add(toolCall("multiply", "{\"a\":199,\"b\":3}"));
+        REPLIES.add(answer("597元"));
+        var response = chat("请查询订单ORDER-001的金额，然后帮我计算购买3份一共需要多少钱。");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(CALL_PATHS).containsExactly(ORDER_ENDPOINT, MCP_ENDPOINT);
+        assertStep(response.getBody(), 0, "order-mcp-server", "get_order_amount", "199.0");
+        assertStep(response.getBody(), 1, "math-mcp-server", "multiply", "597.0");
+        assertThat(wireArgs(0).path("orderId").asText()).isEqualTo("ORDER-001");
+        assertThat(wireArgs(1).path("a").asDouble()).isEqualTo(199);
+        assertThat(wireArgs(1).path("b").asDouble()).isEqualTo(3);
+        assertThat(response.getBody().path("answer").asText()).contains("597");
+    }
+
+    @Test
+    @Order(11)
+    void threeIndependentSessionsRelayResultsInOneChat() {
+        REPLIES.add(toolCall("get_order_amount", "{\"orderId\":\"ORDER-002\"}"));
+        REPLIES.add(toolCall("multiply", "{\"a\":299,\"b\":4}"));
+        REPLIES.add(toolCall("uppercase", "{\"text\":\"total-1196\"}"));
+        REPLIES.add(answer("TOTAL-1196"));
+        var response = chat("请查询订单ORDER-002的金额，计算购买4份的总金额，将总金额取整数形式拼接到小写前缀total-后面，再把完整字符串转换为大写。只返回最终字符串。");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(CALL_PATHS).containsExactly(ORDER_ENDPOINT, MCP_ENDPOINT, TEXT_ENDPOINT);
+        assertThat(CALL_SESSIONS).hasSize(3).doesNotContainNull().doesNotHaveDuplicates();
+        assertThat(MODEL_REQUESTS).hasSize(4);
+        var body = response.getBody();
+        assertThat(body.path("toolCalls")).hasSize(3);
+        assertStep(body, 0, "order-mcp-server", "get_order_amount", "299.0");
+        assertStep(body, 1, "math-mcp-server", "multiply", "1196.0");
+        assertStep(body, 2, "text-mcp-server", "uppercase", "TOTAL-1196");
+        assertThat(wireArgs(0).path("orderId").asText()).isEqualTo("ORDER-002");
+        assertThat(wireArgs(1).path("a").asDouble()).isEqualTo(299);
+        assertThat(wireArgs(1).path("b").asDouble()).isEqualTo(4);
+        assertThat(wireArgs(2).path("text").asText()).isEqualTo("total-1196");
+        assertThat(body.path("answer").asText()).isEqualTo("TOTAL-1196");
+    }
+
+    private void assertStep(JsonNode body, int i, String server, String tool, String result) {
+        assertThat(wireToolNames().get(i)).isEqualTo(tool);
+        assertThat(body.at("/toolCalls/" + i + "/server").asText()).isEqualTo(server);
+        assertThat(body.at("/toolCalls/" + i + "/tool").asText()).isEqualTo(tool);
+        assertThat(toolMessages(MODEL_REQUESTS.get(i + 1))).contains(result);
+    }
+
+    private JsonNode wireArgs(int index) {
+        return MCP_REQUESTS.stream().filter(r -> "tools/call".equals(r.path("method").asText()))
+                .skip(index).findFirst().orElseThrow().at("/params/arguments");
+    }
+
+    @Test
+    void serversExposeIndependentTools() {
+        try (McpSyncClient math = clientAt("/mcp"); McpSyncClient text = clientAt("/mcp/text")) {
+            assertThat(math.initialize().serverInfo().name()).isEqualTo("math-mcp-server");
+            assertThat(text.initialize().serverInfo().name()).isEqualTo("text-mcp-server");
+            assertThat(math.listTools().tools()).extracting(McpSchema.Tool::name)
+                    .containsExactlyInAnyOrder("add", "subtract", "multiply", "divide");
+            assertThat(text.listTools().tools()).extracting(McpSchema.Tool::name).containsExactly("uppercase");
+            var result = text.callTool(new McpSchema.CallToolRequest("uppercase", Map.of("text", "Mercury")));
+            assertThat(result.isError()).isNotEqualTo(true);
+            assertThat(result.content()).singleElement().isInstanceOfSatisfying(McpSchema.TextContent.class,
+                    content -> assertThat(content.text()).contains("MERCURY"));
+        }
+    }
+
+    private McpSyncClient clientAt(String endpoint) {
+        return McpClient.sync(HttpClientStreamableHttpTransport.builder(http.getRootUri())
+                .endpoint(endpoint).build()).build();
+    }
+
     private List<String> wireToolNames() {
         return MCP_REQUESTS.stream()
                 .filter(request -> "tools/call".equals(request.path("method").asText()))
@@ -288,6 +426,9 @@ class McpIntegrationTest {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/v1/chat/completions", exchange -> {
+                if (!"Bearer test-key-never-sent-externally".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    STUB_ERRORS.add(new IllegalStateException("缺少测试模型的认证头"));
+                }
                 byte[] bytes;
                 int status = HttpStatus.OK.value();
                 try {
@@ -334,7 +475,8 @@ class McpIntegrationTest {
                 @Override
                 protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                                 FilterChain chain) throws ServletException, IOException {
-                    if (!MCP_ENDPOINT.equals(request.getRequestURI()) || !"POST".equals(request.getMethod())) {
+                    String path = request.getRequestURI();
+                    if (!List.of(MCP_ENDPOINT, TEXT_ENDPOINT, ORDER_ENDPOINT).contains(path) || !"POST".equals(request.getMethod())) {
                         chain.doFilter(request, response);
                         return;
                     }
@@ -345,7 +487,12 @@ class McpIntegrationTest {
                     } finally {
                         byte[] body = cached.getContentAsByteArray();
                         if (body.length > 0) {
-                            MCP_REQUESTS.add(OBJECT_MAPPER.readTree(body));
+                            var rpc = OBJECT_MAPPER.readTree(body);
+                            MCP_REQUESTS.add(rpc);
+                            if ("tools/call".equals(rpc.path("method").asText())) {
+                                CALL_PATHS.add(path);
+                                CALL_SESSIONS.add(request.getHeader("Mcp-Session-Id"));
+                            }
                         }
                     }
                 }

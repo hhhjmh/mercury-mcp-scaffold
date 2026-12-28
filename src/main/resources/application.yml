@@ -1,0 +1,42 @@
+server:
+  # MCP Server、REST API 和连接自身的 Client 共用该端口。
+  port: 8080
+
+spring:
+  application:
+    name: spring-ai-alibaba-mcp-demo
+  config:
+    import: "optional:file:./config/mercury-local.yml"
+  ai:
+    openai:
+      api-key: ${SPRING_AI_OPENAI_API_KEY}
+      base-url: ${SPRING_AI_OPENAI_BASE_URL:https://api.deepseek.com}
+      chat:
+        completions-path: ${OPENAI_CHAT_PATH:/chat/completions}
+        options:
+          model: ${SPRING_AI_OPENAI_CHAT_OPTIONS_MODEL:deepseek-flash}
+          temperature: 0
+      embedding:
+        enabled: false
+    retry:
+      max-attempts: 1
+
+mercury:
+  mcp:
+    enabled: true
+    servers:
+      math:
+        enabled: true
+        name: math-mcp-server
+        version: 1.0.0
+        endpoint: /mcp
+      text:
+        enabled: true
+        name: text-mcp-server
+        version: 1.0.0
+        endpoint: /mcp/text
+      order:
+        enabled: true
+        name: order-mcp-server
+        version: 1.0.0
+        endpoint: /mcp/order

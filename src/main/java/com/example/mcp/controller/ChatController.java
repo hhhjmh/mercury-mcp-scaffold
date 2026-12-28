@@ -24,7 +24,7 @@ public class ChatController {
     }
 
     /**
-     * 提交运算问题并返回模型回答。
+     * 根据用户消息选择 MCP 工具，返回模型回答和真实调用记录。
      *
      * @param request 包含 message 字段的请求
      * @return 包含 answer 字段的响应
@@ -36,6 +36,6 @@ public class ChatController {
         if (request.message() == null || request.message().isBlank()) {
             throw new IllegalArgumentException("message不能为空");
         }
-        return new ChatResponse(chatService.chat(request.message()));
+        return chatService.chat(request.message());
     }
 }

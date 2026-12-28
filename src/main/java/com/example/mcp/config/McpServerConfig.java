@@ -1,25 +1,31 @@
 package com.example.mcp.config;
 
-import com.example.mcp.tool.MathMcpTools;
-
-import org.springframework.ai.tool.ToolCallbackProvider;
-import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+import com.example.mcp.McpDemoApplication;
+import com.example.mcp.annotation.McpServerGroup;
+import com.example.mcp.properties.McpServerProperties;
+import com.example.mcp.registry.McpServerRegistry;
+import com.example.mcp.registry.McpToolGroupResolver;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerResponse;
 
-/**
- * 将本地运算方法交给官方 MCP Server 自动配置导出，供 MCP Client 通过 HTTP 访问。
- */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(McpServerProperties.class)
+// Spring 6.2 会将 @Component 组合注解的 value 用作 Bean 名。同组工具需要独立 Bean 名。
+@ComponentScan(basePackageClasses = McpDemoApplication.class, useDefaultFilters = false,
+        includeFilters = @ComponentScan.Filter(McpServerGroup.class))
 public class McpServerConfig {
-    /**
-     * 创建服务端工具提供器，不包含客户端发现的远程工具。
-     *
-     * @param tools 四则运算工具实例
-     * @return 官方服务端自动配置使用的工具提供器
-     */
+    @Bean(destroyMethod = "close")
+    McpServerRegistry mcpServerRegistry(McpServerProperties properties, ListableBeanFactory beans) {
+        return new McpServerRegistry(properties, McpToolGroupResolver.resolve(beans, properties));
+    }
+
     @Bean
-    ToolCallbackProvider mathToolCallbackProvider(MathMcpTools tools) {
-        return MethodToolCallbackProvider.builder().toolObjects(tools).build();
+    RouterFunction<ServerResponse> mcpRoutes(McpServerRegistry registry) {
+        return registry.routes();
     }
 }

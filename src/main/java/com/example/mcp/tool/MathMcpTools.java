@@ -1,13 +1,13 @@
 package com.example.mcp.tool;
 
+import com.example.mcp.annotation.McpServerGroup;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
-import org.springframework.stereotype.Component;
 
 /**
  * MCP 服务端的四则运算工具，仅通过服务端配置导出，不直接注册到 ChatClient。
  */
-@Component
+@McpServerGroup("math")
 public class MathMcpTools {
     /**
      * 计算两个数字的和。

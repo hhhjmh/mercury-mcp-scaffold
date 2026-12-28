@@ -2,6 +2,7 @@ package com.example.mcp.controller;
 
 import java.util.Map;
 
+import com.example.mcp.exception.McpServerDisabledException;
 import com.example.mcp.exception.UpstreamCallException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,11 +14,17 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 /**
  * 统一保持 error 字段和原有 HTTP 错误状态，避免将第三方异常原文暴露给调用方。
  */
-@RestControllerAdvice
+@RestControllerAdvice(assignableTypes = {ChatController.class, McpToolController.class})
 public class ApiExceptionHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final String UPSTREAM_ERROR_PREFIX =
             "LLM或MCP调用失败，请检查连接、API Key和模型Tool Calling能力：";
+
+    @ExceptionHandler(McpServerDisabledException.class)
+    @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+    public Map<String, String> disabled(McpServerDisabledException exception) {
+        return Map.of("error", exception.getMessage());
+    }
 
     /**
      * 处理输入参数错误。

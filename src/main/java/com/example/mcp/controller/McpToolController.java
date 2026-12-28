@@ -31,6 +31,6 @@ public class McpToolController {
      */
     @GetMapping("/api/mcp/tools")
     public List<McpSchema.Tool> tools() {
-        return mcpClientConfig.discoveredTools().tools();
+        return mcpClientConfig.mathTools();
     }
 }
