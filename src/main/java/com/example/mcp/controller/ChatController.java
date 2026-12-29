@@ -24,10 +24,11 @@ public class ChatController {
     }
 
     /**
-     * 根据用户消息选择 MCP 工具，返回模型回答和真实调用记录。
+     * 校验自然语言消息，交给问答服务执行模型选择的工具。
      *
      * @param request 包含 message 字段的请求
-     * @return 包含 answer 字段的响应
+     * @return 包含回答和工具调用记录的响应
+     * @throws com.example.mcp.exception.McpServerDisabledException 没有可用的 MCP 工具
      * @throws IllegalArgumentException 消息为空时抛出
      * @throws com.example.mcp.exception.UpstreamCallException 上游调用失败时抛出
      */

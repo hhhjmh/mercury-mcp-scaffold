@@ -4,7 +4,15 @@ import java.util.Map;
 
 import com.example.mcp.config.McpServerConfig;
 import com.example.mcp.properties.McpServerProperties;
-import fixtures.ToolFixtures.*;
+import fixtures.ToolFixtures.BlankId;
+import fixtures.ToolFixtures.DuplicateTools;
+import fixtures.ToolFixtures.EmptyTools;
+import fixtures.ToolFixtures.OtherGroup;
+import fixtures.ToolFixtures.OtherTools;
+import fixtures.ToolFixtures.Prefix;
+import fixtures.ToolFixtures.QueryTools;
+import fixtures.ToolFixtures.SameGroup;
+import fixtures.ToolFixtures.UnknownId;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,6 +25,9 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+/**
+ * 在独立的 Spring 上下文中验证启动期校验、同组多类注册和代理调用。
+ */
 class McpServerRegistryTest {
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(McpServerConfig.class)
@@ -34,6 +45,9 @@ class McpServerRegistryTest {
                     "mercury.mcp.servers.text.version=1",
                     "mercury.mcp.servers.text.endpoint=/text");
 
+    /**
+     * 每次只覆盖一个字段，检查启动失败时是否指出配置错误的具体原因。
+     */
     @ParameterizedTest
     @CsvSource({
             "name=math, 服务名称重复",
@@ -51,6 +65,9 @@ class McpServerRegistryTest {
         });
     }
 
+    /**
+     * 允许为未启用的服务预留配置，启用后必须能发现对应工具。
+     */
     @Test
     void onlyEnabledServicesRequireTools() {
         var extra = runner.withPropertyValues(
@@ -65,6 +82,9 @@ class McpServerRegistryTest {
         });
     }
 
+    /**
+     * 防止全空白 ID 绕过工具分组校验。
+     */
     @Test
     void blankConfigurationIdFails() {
         var config = new McpServerProperties.Server(true, "example", "1", "/example");
@@ -72,6 +92,9 @@ class McpServerRegistryTest {
                 .hasMessageContaining("服务 ID 不能为空");
     }
 
+    /**
+     * 覆盖类内、组内和跨服务三种工具重名情况。
+     */
     @Test
     void duplicateToolNameIdentifiesServerAndTool() {
         reject(DuplicateTools.class, "math", "duplicate");
@@ -79,6 +102,9 @@ class McpServerRegistryTest {
         reject(OtherGroup.class, "math/", "text/");
     }
 
+    /**
+     * 检查异常中是否包含有问题的工具类，便于开发者定位错误注解。
+     */
     @Test
     void invalidAnnotationsIdentifyClass() {
         reject(EmptyTools.class, "EmptyTools", "@Tool");
@@ -93,6 +119,11 @@ class McpServerRegistryTest {
         });
     }
 
+    /**
+     * 使用两类 Spring 代理执行同一个工具，并通过返回值检查依赖注入和拦截器。
+     *
+     * @param classProxy 为 true 时使用类代理，否则使用 JDK 接口代理
+     */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void multipleBeansUseInjectedServiceAndProxy(boolean classProxy) {

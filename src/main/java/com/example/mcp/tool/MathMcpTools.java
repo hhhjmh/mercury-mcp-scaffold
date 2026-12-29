@@ -68,6 +68,7 @@ public class MathMcpTools {
         return finite(a / b);
     }
 
+    // 浮点运算可能产生无穷大或 NaN，返回前统一检查，避免将无效值传入下一步工具。
     private static double finite(double value) {
         if (!Double.isFinite(value)) {
             throw new IllegalArgumentException("输入或计算结果超出有限数字范围");

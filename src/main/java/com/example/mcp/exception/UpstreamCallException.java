@@ -1,9 +1,12 @@
 package com.example.mcp.exception;
 
+import java.io.Serial;
+
 /**
  * 封装可向用户展示的上游调用错误，隔离第三方异常中的敏感响应内容。
  */
 public class UpstreamCallException extends IllegalStateException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /**

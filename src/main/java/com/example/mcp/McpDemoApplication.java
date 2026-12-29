@@ -6,7 +6,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * MCP 演示应用入口，在同一进程启动工具服务端、延迟连接的客户端和问答接口。
+ * 启动 MCP 演示应用。服务端随容器启动，客户端在首次查询工具或聊天时建立连接。
  */
 @SpringBootApplication
 public class McpDemoApplication {
@@ -17,7 +17,7 @@ public class McpDemoApplication {
      */
     public static void main(String[] args) {
         SpringApplication app = new SpringApplication(McpDemoApplication.class);
-        // 统一由 Mercury 创建 SDK 实例和路由，禁用默认单服务及独立的 @McpTool 扫描。
+        // 由注册表统一创建服务，避免 Spring AI 自动装配额外的默认端点或重复扫描工具。
         app.setDefaultProperties(Map.of(
                 "spring.ai.mcp.server.enabled", "false",
                 "spring.ai.mcp.server.annotation-scanner.enabled", "false"));

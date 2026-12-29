@@ -7,17 +7,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.example.mcp.config.McpClientConfig;
 import com.example.mcp.dto.ChatResponse;
 import com.example.mcp.dto.ChatResponse.ToolCall;
+import com.example.mcp.exception.McpServerDisabledException;
 import com.example.mcp.exception.UpstreamCallException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.mcp.SyncMcpToolCallback;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.tool.definition.ToolDefinition;
 import org.springframework.ai.tool.execution.ToolExecutionException;
 import org.springframework.stereotype.Service;
 
 /**
- * 调用 ChatClient 完成问答，让模型通过 MCP Client 访问服务端工具，不执行本地计算兜底。
+ * 将已启用服务的工具提供给模型，由 Spring AI 将各轮工具结果传回模型，直至得到最终回答。
  */
 @Service
 public class ChatService {
@@ -47,10 +49,12 @@ public class ChatService {
      * 将用户消息交给模型，执行远程工具调用并获取最终回答。
      *
      * @param message Controller 已校验的非空用户消息
-     * @return 模型基于 MCP 工具结果生成的回答
+     * @return 模型的最终回答及本次已返回结果的工具调用记录
+     * @throws McpServerDisabledException 当前没有可用的 MCP 工具
      * @throws UpstreamCallException MCP 或模型调用失败、未执行工具或最终回答为空时抛出
      */
     public ChatResponse chat(String message) {
+        // 限额和调用记录只属于当前请求，同一次问答的多轮工具调用共享它们。
         AtomicInteger callCount = new AtomicInteger();
         List<ToolCall> calls = new CopyOnWriteArrayList<>();
         ToolCallback[] callbacks = mcpClientConfig.chatTools().stream()
@@ -80,8 +84,17 @@ public class ChatService {
         return new ChatResponse(answer, List.copyOf(calls));
     }
 
-    private ToolCallback limitToolCalls(McpClientConfig.RemoteTool remote, AtomicInteger callCount, List<ToolCall> calls) {
-        var delegate = remote.callback();
+    /**
+     * 为单个远程工具增加请求级调用上限和来源记录。
+     *
+     * @param remote 已绑定来源服务的工具
+     * @param callCount 当前问答内所有工具共用的尝试次数
+     * @param calls 按回调完成顺序保存的调用记录
+     * @return 保留原始工具定义的回调
+     */
+    private ToolCallback limitToolCalls(McpClientConfig.RemoteTool remote, AtomicInteger callCount,
+                                        List<ToolCall> calls) {
+        SyncMcpToolCallback delegate = remote.callback();
         return new ToolCallback() {
             /**
              * 保留远程工具定义，不修改名称、参数或 Schema。
@@ -108,6 +121,7 @@ public class ChatService {
                 }
                 try {
                     String result = delegate.call(input);
+                    // 使用握手返回的服务名与原始工具名，记录中不保留入参和模型凭据。
                     calls.add(new ToolCall(remote.server(), delegate.getOriginalToolName()));
                     return result;
                 } catch (ToolExecutionException exception) {

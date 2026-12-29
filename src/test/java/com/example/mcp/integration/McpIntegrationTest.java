@@ -70,7 +70,8 @@ class McpIntegrationTest {
     private static final String MCP_ENDPOINT = "/mcp";
     private static final String TEXT_ENDPOINT = "/mcp/text";
     private static final String ORDER_ENDPOINT = "/mcp/order";
-    private static final List<String> CALL_SESSIONS = new CopyOnWriteArrayList<>();
+    private static final List<String> MCP_ENDPOINTS = List.of(MCP_ENDPOINT, TEXT_ENDPOINT, ORDER_ENDPOINT);
+    private static final String TEST_MODEL_KEY = "test-key-never-sent-externally";
     private static final String TOOLS_API = "/api/mcp/tools";
     private static final String CHAT_API = "/api/chat";
     private static final String MODEL_NAME = "controlled-tool-model";
@@ -78,6 +79,7 @@ class McpIntegrationTest {
     private static final Queue<String> REPLIES = new ConcurrentLinkedQueue<>();
     private static final List<JsonNode> MODEL_REQUESTS = new CopyOnWriteArrayList<>();
     private static final List<JsonNode> MCP_REQUESTS = new CopyOnWriteArrayList<>();
+    private static final List<String> CALL_SESSIONS = new CopyOnWriteArrayList<>();
     private static final List<String> CALL_PATHS = new CopyOnWriteArrayList<>();
     private static final List<Exception> STUB_ERRORS = new CopyOnWriteArrayList<>();
     private static final HttpServer MODEL = modelServer();
@@ -109,7 +111,7 @@ class McpIntegrationTest {
     @DynamicPropertySource
     static void modelProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.ai.openai.base-url", () -> "http://localhost:" + MODEL.getAddress().getPort());
-        registry.add("spring.ai.openai.api-key", () -> "test-key-never-sent-externally");
+        registry.add("spring.ai.openai.api-key", () -> TEST_MODEL_KEY);
         registry.add("spring.ai.openai.chat.options.model", () -> MODEL_NAME);
         registry.add("spring.ai.openai.chat.completions-path", () -> "/v1/chat/completions");
     }
@@ -260,6 +262,9 @@ class McpIntegrationTest {
         return http.postForEntity(CHAT_API, Map.of("message", message), JsonNode.class);
     }
 
+    /**
+     * 验证文本任务只调用文本服务，数学服务没有参与。
+     */
     @Test
     @Order(7)
     void modelCanChooseTextWithoutCallingMath() {
@@ -273,6 +278,9 @@ class McpIntegrationTest {
         verifyNoInteractions(tools);
     }
 
+    /**
+     * 验证模型收到数学结果后，把拼接后的完整订单号传给文本服务。
+     */
     @Test
     @Order(8)
     void oneChatPassesMathResultToTextServerThroughModel() {
@@ -299,6 +307,9 @@ class McpIntegrationTest {
         assertThat(body.at("/toolCalls/1/tool").asText()).isEqualTo("uppercase");
     }
 
+    /**
+     * 核对订单状态查询的实际端点、订单编号和返回内容。
+     */
     @Test
     @Order(9)
     void modelSelectsOrderStatus() {
@@ -312,6 +323,9 @@ class McpIntegrationTest {
         assertThat(response.getBody().path("answer").asText()).contains("已发货");
     }
 
+    /**
+     * 验证订单金额回传模型后成为乘法工具的输入。
+     */
     @Test
     @Order(10)
     void orderAmountFlowsIntoMultiplication() {
@@ -329,6 +343,9 @@ class McpIntegrationTest {
         assertThat(response.getBody().path("answer").asText()).contains("597");
     }
 
+    /**
+     * 验证同一次聊天使用三个独立会话，逐步回传订单金额、总金额和大写文本。
+     */
     @Test
     @Order(11)
     void threeIndependentSessionsRelayResultsInOneChat() {
@@ -353,11 +370,12 @@ class McpIntegrationTest {
         assertThat(body.path("answer").asText()).isEqualTo("TOTAL-1196");
     }
 
-    private void assertStep(JsonNode body, int i, String server, String tool, String result) {
-        assertThat(wireToolNames().get(i)).isEqualTo(tool);
-        assertThat(body.at("/toolCalls/" + i + "/server").asText()).isEqualTo(server);
-        assertThat(body.at("/toolCalls/" + i + "/tool").asText()).isEqualTo(tool);
-        assertThat(toolMessages(MODEL_REQUESTS.get(i + 1))).contains(result);
+    // 将 HTTP 实际调用与响应记录对齐。第一个模型请求没有工具结果，故回传消息需向后偏移一轮。
+    private void assertStep(JsonNode body, int index, String server, String tool, String result) {
+        assertThat(wireToolNames().get(index)).isEqualTo(tool);
+        assertThat(body.at("/toolCalls/" + index + "/server").asText()).isEqualTo(server);
+        assertThat(body.at("/toolCalls/" + index + "/tool").asText()).isEqualTo(tool);
+        assertThat(toolMessages(MODEL_REQUESTS.get(index + 1))).contains(result);
     }
 
     private JsonNode wireArgs(int index) {
@@ -365,9 +383,12 @@ class McpIntegrationTest {
                 .skip(index).findFirst().orElseThrow().at("/params/arguments");
     }
 
+    /**
+     * 分别握手，确认数学和文本端点仅导出各自的工具。
+     */
     @Test
     void serversExposeIndependentTools() {
-        try (McpSyncClient math = clientAt("/mcp"); McpSyncClient text = clientAt("/mcp/text")) {
+        try (McpSyncClient math = clientAt(MCP_ENDPOINT); McpSyncClient text = clientAt(TEXT_ENDPOINT)) {
             assertThat(math.initialize().serverInfo().name()).isEqualTo("math-mcp-server");
             assertThat(text.initialize().serverInfo().name()).isEqualTo("text-mcp-server");
             assertThat(math.listTools().tools()).extracting(McpSchema.Tool::name)
@@ -422,11 +443,17 @@ class McpIntegrationTest {
         }
     }
 
+    /**
+     * 由本机 HTTP 替身按顺序消费预设响应，同时保留完整的模型请求供回传参数断言。
+     *
+     * @return 只监听本机随机端口的模型替身
+     */
     private static HttpServer modelServer() {
         try {
             HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
             server.createContext("/v1/chat/completions", exchange -> {
-                if (!"Bearer test-key-never-sent-externally".equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+                if (!("Bearer " + TEST_MODEL_KEY).equals(authorization)) {
                     STUB_ERRORS.add(new IllegalStateException("缺少测试模型的认证头"));
                 }
                 byte[] bytes;
@@ -476,7 +503,7 @@ class McpIntegrationTest {
                 protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                                 FilterChain chain) throws ServletException, IOException {
                     String path = request.getRequestURI();
-                    if (!List.of(MCP_ENDPOINT, TEXT_ENDPOINT, ORDER_ENDPOINT).contains(path) || !"POST".equals(request.getMethod())) {
+                    if (!MCP_ENDPOINTS.contains(path) || !"POST".equals(request.getMethod())) {
                         chain.doFilter(request, response);
                         return;
                     }

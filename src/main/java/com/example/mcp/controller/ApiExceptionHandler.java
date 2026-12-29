@@ -17,13 +17,20 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice(assignableTypes = {ChatController.class, McpToolController.class})
 public class ApiExceptionHandler {
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    private static final String ERROR_FIELD = "error";
     private static final String UPSTREAM_ERROR_PREFIX =
             "LLM或MCP调用失败，请检查连接、API Key和模型Tool Calling能力：";
 
+    /**
+     * 将服务未启用的情况与上游连接失败区分开，返回 HTTP 503。
+     *
+     * @param exception 包含可公开的服务状态说明
+     * @return 供调用方判断服务可用性的错误信息
+     */
     @ExceptionHandler(McpServerDisabledException.class)
     @ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
     public Map<String, String> disabled(McpServerDisabledException exception) {
-        return Map.of("error", exception.getMessage());
+        return Map.of(ERROR_FIELD, exception.getMessage());
     }
 
     /**
@@ -35,8 +42,8 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Map<String, String> invalid(IllegalArgumentException exception) {
-        // 本项目唯一的参数校验错误；不转发框架可能携带请求内容的异常原文。
-        return Map.of("error", "message不能为空");
+        // 使用固定提示，避免将框架异常中携带的请求内容返回给调用方。
+        return Map.of(ERROR_FIELD, "message不能为空");
     }
 
     /**
@@ -48,7 +55,7 @@ public class ApiExceptionHandler {
     @ExceptionHandler(UpstreamCallException.class)
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     public Map<String, String> upstream(UpstreamCallException exception) {
-        return Map.of("error", UPSTREAM_ERROR_PREFIX + exception.getMessage());
+        return Map.of(ERROR_FIELD, UPSTREAM_ERROR_PREFIX + exception.getMessage());
     }
 
     /**
@@ -61,6 +68,6 @@ public class ApiExceptionHandler {
     @ResponseStatus(HttpStatus.BAD_GATEWAY)
     public Map<String, String> unexpected(Exception exception) {
         LOGGER.error("请求处理失败，异常类型：{}", exception.getClass().getName());
-        return Map.of("error", UPSTREAM_ERROR_PREFIX + "请求处理失败");
+        return Map.of(ERROR_FIELD, UPSTREAM_ERROR_PREFIX + "请求处理失败");
     }
 }

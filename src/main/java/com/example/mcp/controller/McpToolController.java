@@ -24,9 +24,10 @@ public class McpToolController {
     }
 
     /**
-     * 查询四个运算工具，保留 MCP 返回的名称、描述和输入 Schema。
+     * 查询数学服务的工具，保留 MCP 返回的名称、描述和参数结构。
      *
-     * @return 客户端实际发现的工具列表
+     * @return 客户端实际发现的数学工具列表
+     * @throws com.example.mcp.exception.McpServerDisabledException 数学服务未启用
      * @throws com.example.mcp.exception.UpstreamCallException MCP 握手或发现失败时抛出
      */
     @GetMapping("/api/mcp/tools")
